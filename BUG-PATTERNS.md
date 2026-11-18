@@ -409,3 +409,29 @@ loadq_driver_id is null` listed every latent case in one query; waiting for the 
 would have found them one at a time.
 → Same family as #1/#24: nothing failed loudly. A lookup that silently returns *someone else's* empty
 set looks exactly like a correct empty set.
+
+## 27. Asking the OS a question it is not allowed to answer
+
+The courier's "WhatsApp" share button checked `Linking.canOpenURL("whatsapp://…")` first and showed
+"WhatsApp isn't installed" when it returned false. On iOS, `canOpenURL` returns **false for any scheme
+not listed in `LSApplicationQueriesSchemes`** in Info.plist — regardless of what's installed. So it said
+"not installed" on every iPhone, including ones with WhatsApp open in the next tab.
+
+→ **Don't gate on `canOpenURL` for third-party apps. Call `openURL` and catch**, then fall back to the
+app's universal link (`https://wa.me/?text=…`), which needs no declaration.
+→ If you do need `canOpenURL`, declare the scheme (`ios.infoPlist.LSApplicationQueriesSchemes`) — a native
+change, so it only arrives with a store build; the try/catch ships OTA today.
+→ Grep for `canOpenURL` in every Expo app (LoadQ, ConcordXpress, Kolis) — same shape everywhere.
+
+## 28. A device-local copy of server state, written on only some paths
+
+Kolis's tab bar read the user's role from `AsyncStorage("userRole")`. The launch screen wrote it — but only
+on the paths for *unfinished* accounts; a fully verified, paid account was routed into the app **before**
+the write. A fresh install of a verified courier therefore fell back to the default "sender" and lost every
+courier tab. Changing role in Profile updated the server but not the device copy either.
+
+→ **The server is the source of truth; the device copy is a fast first paint.** Re-read the server value
+where it's consumed (the layout), and write the cache **before** any early `return` / redirect.
+→ Test the paths users actually hit: fresh install of an *existing, complete* account — not just onboarding.
+→ Caught on the App Review account during the TestFlight video; fixed OTA (no rebuild) because the build
+already had expo-updates.

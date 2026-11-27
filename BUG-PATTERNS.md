@@ -435,3 +435,36 @@ where it's consumed (the layout), and write the cache **before** any early `retu
 → Test the paths users actually hit: fresh install of an *existing, complete* account — not just onboarding.
 → Caught on the App Review account during the TestFlight video; fixed OTA (no rebuild) because the build
 already had expo-updates.
+
+## 29. `verify_jwt = true` lets the PUBLIC anon key in
+
+`loadq-raffle-push` (the 05:00 / reminder raffle push + SMS) was deployed with `verify_jwt = true` and had no
+check of its own. The gateway only verifies that the JWT is *signed by the project* — and the **anon key is
+such a JWT**. It ships in every app bundle and on the website. So anyone could POST to the function while a
+round was open and re-send the push + SMS to ~46 drivers, as often as they liked, on the Twilio bill. Found
+2026-11-27 while redeploying it for a title change: an anon POST came back `200`.
+
+→ **`verify_jwt` is authentication of the *project*, not of the *caller*.** A cron-only or staff-only function
+must check the `role` claim itself (`service_role`), or a shared secret header. `loadq-raffle-card` already did.
+→ Reading the claim without verifying is safe **only** behind `verify_jwt = true`; with `--no-verify-jwt`
+the claim is forgeable and you need a secret instead.
+→ Probe every function that sends messages or spends money with the anon key: it must answer 401.
+
+## 30. A column guard that only runs on UPDATE
+
+`drivers_guard_privileged` stopped users changing `is_admin`, `verified`, `blocked` and the subscription
+fields — **BEFORE UPDATE only**. The table also had `drivers_insert_own` (`id = auth.uid()`) and the
+`authenticated` role held INSERT on every column, so a fresh signup could simply **create** their row with
+`is_admin = true`, and `is_admin` feeds `kolis_admin_role()`, refunds, forced capture and the tablet. Same
+day, `kolis_profiles` had no guard at all under `kolis_profiles_self_upd`: users could set their own
+`identity_verified` / `verification_fee_paid` — the gates to carrying parcels and being paid. Nobody had
+used either (Thomas was still the only admin). Fixed 2026-11-27.
+
+→ **A privileged-column guard must be `BEFORE INSERT OR UPDATE`.** On INSERT, reset the columns to what a
+new row gets; on UPDATE, keep `old`.
+→ An RLS self-update policy (`auth.uid() = id`) protects *whose* row, never *which columns*. Every table
+with one needs a column guard or column-level grants for anything that grants privilege or money.
+→ Trusted functions that must grant those columns set a transaction flag (`set_config('kolis.priv_write',
+'1', true)`) the guard honours — narrower than SECURITY DEFINER alone, which still runs as the user here.
+→ Test it as a real user (`set local role authenticated` + `request.jwt.claims`) and **check the test user
+isn't staff** — the first run of this test picked Thomas and "passed" for the wrong reason.

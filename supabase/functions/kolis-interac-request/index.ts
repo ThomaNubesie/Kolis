@@ -1,7 +1,15 @@
 // Sends an Interac e-Transfer payment request for a Kolis parcel (SMS + branded email, FR/EN).
-// POST { code | parcel_id, to_phone?, to_email? }  — to_* override the sender contact (used for previews).
+// POST { parcel_id }  — from the signed-in SENDER of that parcel (the app, right after creating it).
+// Staff only: { code } lookup and to_phone / to_email overrides (used for previews).
+//
+// Security (2026-11-27): this was open to anyone holding the public anon key. The overrides let a
+// caller text/email ANY number or address from our Twilio/Resend accounts, and the code lookup
+// (KL-1000..KL-9999, 9,000 values) plus `to` in the reply leaked every sender's phone and email.
+// Now: a real user is required; non-staff may only request their OWN parcel; the reply no longer
+// carries the contact details. The app only reads `interac` and `amount`.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const URL_ = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
+const admin = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
@@ -14,14 +22,26 @@ Deno.serve(async (req) => {
     const code = b.code || null, pid = b.parcel_id || null;
     if (!code && !pid) return json({ error: "code or parcel_id required" }, 400);
 
+    // Who is calling? A real signed-in user — the anon key alone has no user.
+    const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const { data: ud } = await admin.auth.getUser(jwt);
+    const uid = ud?.user?.id;
+    if (!uid) return json({ error: "auth_required" }, 401);
+    // Staff check runs AS the caller, through the same RPC the admin site uses.
+    const asCaller = createClient(URL_, ANON, { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } });
+    const { data: isStaff } = await asCaller.rpc("kolis_is_staff");
+    const staff = isStaff === true;
+    if (!staff && (code || b.to_phone || b.to_email)) return json({ error: "forbidden" }, 403);
+
     let q = admin.from("kolis_parcels").select("id, code, from_city, to_city, price_cents, sender_id, recipient_lang, payment_method, payment_status");
     q = code ? q.eq("code", code) : q.eq("id", pid);
     const { data: p } = await q.maybeSingle();
     if (!p) return json({ error: "parcel_not_found" }, 404);
+    if (!staff && p.sender_id !== uid) return json({ error: "forbidden" }, 403);
 
     const { data: prof } = await admin.from("kolis_profiles").select("full_name, phone, email").eq("id", p.sender_id).maybeSingle();
-    let phone = b.to_phone || prof?.phone || null;
-    let email = b.to_email || prof?.email || null;
+    let phone = (staff && b.to_phone) || prof?.phone || null;
+    let email = (staff && b.to_email) || prof?.email || null;
     if (!phone || !email) {
       const { data: u } = await admin.auth.admin.getUserById(p.sender_id);
       phone = phone || u?.user?.phone || null;
@@ -85,6 +105,6 @@ Deno.serve(async (req) => {
       sent.email = r.ok ? "sent" : ("err:" + r.status);
     } else sent.email = "skipped(no email)";
 
-    return json({ ok: true, code: p.code, amount: amt, to: { phone, email }, interac: addr, sent });
+    return json({ ok: true, code: p.code, amount: amt, interac: addr, sent });
   } catch (e) { return json({ error: String((e as Error)?.message ?? e) }, 500); }
 });

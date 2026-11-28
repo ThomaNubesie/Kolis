@@ -90,17 +90,39 @@ async function zoneById(id: string): Promise<{ lat: number; lng: number; id: str
   return (z?.latitude != null && z?.longitude != null) ? { lat: z.latitude, lng: z.longitude, id } : null;
 }
 
+// Caller's JWT claims. Safe to read unverified ONLY because this function is deployed with
+// verify_jwt = true (audit 2026-11-27): the gateway has checked the signature.
+function claims(req: Request): { role?: string; sub?: string } | null {
+  const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  try { return JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); }
+  catch { return null; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const b = req.method === "POST" ? await req.json().catch(() => ({} as any)) : Object.fromEntries(new URL(req.url).searchParams);
     const action = b.action || "quote";
+    const who = claims(req);
+    // batch / remind are the crons' jobs (they send the service key). Anyone could trigger them before.
+    if ((action === "batch" || action === "remind") && who?.role !== "service_role") return json({ error: "unauthorized" }, 401);
 
     // ---------- QUOTE ----------
     if (action === "quote") {
       const address = String(b.address || "").trim();
       const dest = String(b.destination_region || "").toLowerCase().trim();
       if (!address || !dest) return json({ error: "address and destination_region required" }, 400);
+      // Phone: Canada/US only, checked BEFORE any paid Google call. It is texted later (reminders),
+      // so an arbitrary number here turned this into "text anyone" (audit 2026-11-27).
+      let phone: string | null = null;
+      if (b.phone) {
+        const d = String(b.phone).replace(/\D/g, "");
+        const ten = d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
+        if (ten.length !== 10) return json({ error: "Numéro canadien ou américain seulement. / Canada or US number only.", code: "bad_phone" }, 400);
+        phone = "+1" + ten;
+      }
+      // The rider is whoever is signed in — never an id taken from the request body.
+      const passengerId = who?.role === "authenticated" ? (who.sub ?? null) : null;
       const geo = await geocode(address);
       if (!geo) return json({ error: "could not geocode pickup" }, 422);
       const chosenZoneId = b.loading_zone_id ? String(b.loading_zone_id) : null;
@@ -123,8 +145,8 @@ Deno.serve(async (req) => {
             pickup_address: address, pickup_lat: geo.lat, pickup_lng: geo.lng,
             destination_region: dest, drop_zone_id: lz.id,
             distance_km: far, max_km: rc.maxKm,
-            contact_name: b.name || null, contact_phone: b.phone || null,
-            passenger_id: b.passenger_id || null,
+            contact_name: b.name || null, contact_phone: phone,
+            passenger_id: passengerId,
           });
         } catch (_) { /* the refusal still stands */ }
         return json({
@@ -145,7 +167,7 @@ Deno.serve(async (req) => {
       const tax = Math.round(reserve * rc.hst), total = reserve + tax;
       const ref = payRef();
       const { data: ins, error } = await admin.from("loadq_pickup_requests").insert({
-        contact_name: b.name || null, contact_phone: b.phone || null, passenger_id: b.passenger_id || null, drop_zone_id: lz.id, pickup_address: address,
+        contact_name: b.name || null, contact_phone: phone, passenger_id: passengerId, drop_zone_id: lz.id, pickup_address: address,
         pickup_lat: geo.lat, pickup_lng: geo.lng, destination_region: dest, seats: b.seats || 1,
         ride_cents: null, fee_cents: reserve, tax_cents: tax, total_cents: total, pay_ref: ref, status: "quoted",
       }).select("id").single();
@@ -242,14 +264,16 @@ Deno.serve(async (req) => {
         const z = zoneOf.get(r.drop_zone_id as string);
         const dropoff = z ? (z.address ? `${z.name} — ${z.address}` : z.name) : "le point d'embarquement";
         const onward = (r.destination_region || "").replace(/^\w/, (c: string) => c.toUpperCase());
+        // The typed address goes into a text to the contact number: drop links, keep it short.
+        const addr = String(r.pickup_address || "").replace(/https?:\/\/\S+|www\.\S+/gi, "").trim().slice(0, 80);
         const body =
           `Rappel — votre ramassage LoadQ (${amt}) attend votre paiement.\n`
-          + `De : ${r.pickup_address}\n`
+          + `De : ${addr}\n`
           + `À : ${dropoff}\n`
           + (onward ? `Puis départ vers ${onward}.\n` : "")
           + `Virement Interac à ${INTERAC_TO}, code ${r.pay_ref} dans le message. Votre chauffeur part dès réception.\n\n`
           + `Reminder — your LoadQ pickup (${amt}) is awaiting payment.\n`
-          + `From: ${r.pickup_address}\n`
+          + `From: ${addr}\n`
           + `To: ${dropoff}\n`
           + (onward ? `Then onward to ${onward}.\n` : "")
           + `Interac e-Transfer to ${INTERAC_TO} with code ${r.pay_ref}. Your driver is dispatched once it clears.`;

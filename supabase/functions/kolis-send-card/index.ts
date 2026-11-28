@@ -5,8 +5,18 @@ const FROM = Deno.env.get("KOLIS_FROM_EMAIL") || "Kolis <noreply@loadq.ca>";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const esc = (s: string) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+// Role claim of the caller's JWT. Safe to read unverified ONLY because this function keeps
+// verify_jwt = true (the gateway has checked the signature). The PUBLIC anon key is also a
+// valid project JWT, so verify_jwt alone let anyone use this function (audit 2026-11-27).
+function role(req: Request): string | null {
+  const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  try { return JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role ?? null; }
+  catch { return null; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (role(req) !== "service_role") return json({ error: "unauthorized" }, 401);
   try {
     if (!RESEND) return json({ error: "resend_not_configured" }, 500);
     const { to, subject, intro, image_url } = await req.json();

@@ -1,5 +1,5 @@
 // loadq-send-sms — one-off LoadQ SMS or MMS, sent with the project's
-// KOLIS_TWILIO_* secrets. Service-role Bearer only; there is no user path.
+// KOLIS_TWILIO_* secrets. Service role, or a signed-in LoadQ admin / list writer (tablet pay link).
 //
 // Separate from kolis-send-sms because that one is SMS-only and is on live
 // Kolis paths — this adds MediaUrl without touching it.
@@ -14,9 +14,36 @@ const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (b: unknown, s = 200) =>
   new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 
+// Role claim of the caller's JWT. Safe to read unverified ONLY because this function keeps
+// verify_jwt = true (the gateway has checked the signature). The PUBLIC anon key is also a
+// valid project JWT, so verify_jwt alone let anyone use this function (audit 2026-11-27).
+function role(req: Request): string | null {
+  const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  try { return JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role ?? null; }
+  catch { return null; }
+}
+
+// A signed-in user who is a LoadQ admin (drivers.is_admin) or a list writer.
+async function isAdminOrWriter(req: Request): Promise<boolean> {
+  const URL_ = Deno.env.get("SUPABASE_URL")!, SVC = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
+  const auth = req.headers.get("Authorization") || "";
+  const u = await fetch(`${URL_}/auth/v1/user`, { headers: { Authorization: auth, apikey: ANON } });
+  if (!u.ok) return false;
+  const uid = (await u.json())?.id;
+  if (!uid) return false;
+  const h = { apikey: SVC, Authorization: `Bearer ${SVC}` };
+  const a = await fetch(`${URL_}/rest/v1/drivers?id=eq.${uid}&is_admin=eq.true&select=id`, { headers: h });
+  if (a.ok && (await a.json()).length) return true;
+  const w = await fetch(`${URL_}/rest/v1/loadq_list_writer?driver_id=eq.${uid}&select=id&limit=1`, { headers: h });
+  return w.ok && (await w.json()).length > 0;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
+  // Who may send: the server (raffle code text, cron 46) or a signed-in LoadQ admin / list
+  // writer (the tablet's "text the pay link" button, admin-web Seats.tsx). Not the public.
+  if (role(req) !== "service_role" && !(await isAdminOrWriter(req))) return json({ error: "unauthorized" }, 401);
 
   const { to, body, media_url } = await req.json().catch(() => ({}));
   if (!to || !body) return json({ error: "missing to/body" }, 400);

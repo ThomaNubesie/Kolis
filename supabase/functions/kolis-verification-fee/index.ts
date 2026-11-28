@@ -93,6 +93,12 @@ Deno.serve(async (req) => {
       if (!pid) return json({ error: "payment_intent_id required" }, 400);
       const pi = await stripe.paymentIntents.retrieve(pid);
       if (!["succeeded", "processing"].includes(pi.status)) return json({ error: "Payment not completed." }, 400);
+      // Security (audit 2026-11-27): the id came from the request and only its status was checked,
+      // so one real payment (or any succeeded payment on the account) could mark ANY number of
+      // accounts as paid. It must be THIS user's verification payment — create_intent stamps both.
+      if (pi.metadata?.kind !== "kolis_verification" || pi.metadata?.user_id !== user.id) {
+        return json({ error: "This payment does not belong to your verification." }, 403);
+      }
       await admin.from("kolis_profiles").update({ verification_fee_paid: true }).eq("id", user.id);
       return json({ ok: true, payment_intent_id: pid });
     }

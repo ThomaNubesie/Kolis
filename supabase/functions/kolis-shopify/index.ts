@@ -17,6 +17,19 @@ const SERVICE_CODE = "kolis_same_day";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 
+// Shopify signs every webhook / CarrierService callback: X-Shopify-Hmac-Sha256 =
+// base64(HMAC-SHA256(app secret, raw body)). Same check kolis-shopify-auth runs on /compliance.
+const API_SECRET = Deno.env.get("SHOPIFY_API_SECRET") || "";
+async function shopifyHmacOk(raw: Uint8Array, got: string): Promise<boolean> {
+  if (!API_SECRET || !got) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(API_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, raw));
+  const calc = btoa(String.fromCharCode(...mac));
+  if (calc.length !== got.length) return false;
+  let diff = 0; for (let i = 0; i < calc.length; i++) diff |= calc.charCodeAt(i) ^ got.charCodeAt(i);
+  return diff === 0;
+}
+
 async function sha256Hex(s: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -30,6 +43,9 @@ Deno.serve(async (req) => {
     const admin = createClient(SUPABASE_URL, SERVICE);
     const key = (url.searchParams.get("key") || req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") || "").trim();
     const shopParam = (url.searchParams.get("shop") || "").toLowerCase();
+    // Raw body first: the Shopify signature is over the exact bytes.
+    const raw = new Uint8Array(await req.arrayBuffer());
+    const isRatesPath = url.pathname.endsWith("/rates");
 
     // Resolve the org + a sender, from either a manual API key OR an installed shop.
     let orgId: string | null = null, senderId: string | null = null;
@@ -40,6 +56,14 @@ Deno.serve(async (req) => {
       if ((await sha256Hex(key)) !== rec.key_hash) return json({ error: "unauthorized" }, 401);
       orgId = rec.org_id; senderId = rec.created_by;
     } else if (shopParam) {
+      // Security (audit 2026-11-27): this path trusted ?shop= alone, and myshopify domains are
+      // public — anyone could post a fake order and create a real, billed delivery for that
+      // merchant. Orders must carry Shopify's signature. Rate lookups create nothing, so they are
+      // refused only when a signature is present and wrong (never break a merchant's checkout).
+      const sig = req.headers.get("x-shopify-hmac-sha256") || "";
+      if (!isRatesPath || sig) {
+        if (!(await shopifyHmacOk(raw, sig))) return json({ error: "unauthorized" }, 401);
+      }
       const { data: s } = await admin.from("kolis_shopify_shops").select("org_id").eq("shop_domain", shopParam).is("uninstalled_at", null).maybeSingle();
       if (!s) return json({ error: "unauthorized" }, 401);
       orgId = s.org_id;
@@ -51,8 +75,9 @@ Deno.serve(async (req) => {
       return json({ error: "unauthorized" }, 401);
     }
 
-    const body = await req.json().catch(() => ({}));
-    const isRates = url.pathname.endsWith("/rates") || !!body.rate;
+    let body: any = {};
+    try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { body = {}; }
+    const isRates = isRatesPath || !!body.rate;
 
     // ── CarrierService: offer a same-day local rate when origin & destination share a province ──
     if (isRates) {

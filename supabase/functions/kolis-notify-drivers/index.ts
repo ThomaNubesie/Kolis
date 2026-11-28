@@ -31,6 +31,16 @@ Deno.serve(async (req) => {
                || (parcel.dropoff_type === "door" && parcel.status === "requested");
     if (!ready) return json({ ok: true, skipped: true });
 
+    // Security (audit 2026-11-27): a sender could re-trigger this push to every queued driver in
+    // the region without limit. Claim the stamp atomically: at most once per 10 minutes per parcel.
+    const cutoff = new Date(Date.now() - 10 * 60_000).toISOString();
+    const { data: claimed } = await admin.from("kolis_parcels")
+      .update({ drivers_notified_at: new Date().toISOString() })
+      .eq("id", parcel.id)
+      .or(`drivers_notified_at.is.null,drivers_notified_at.lt.${cutoff}`)
+      .select("id");
+    if (!claimed?.length) return json({ ok: true, skipped: true, reason: "recently_notified" });
+
     const { data: queued } = await admin.from("queue_entries")
       .select("driver_id, position").eq("destination_region", parcel.to_region).is("end_reason", null);
     let driverIds = [...new Set((queued ?? [])

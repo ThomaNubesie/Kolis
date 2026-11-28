@@ -94,9 +94,26 @@ Deno.serve(async (req) => {
 
   const { data: p } = await supabase
     .from("kolis_parcels")
-    .select("id, code, to_city, to_region, dropoff_type, status, driver_id, preferred_driver_id, offer_expires_at, driver_payout_cents")
+    .select("id, code, to_city, to_region, dropoff_type, status, driver_id, preferred_driver_id, offer_expires_at, driver_payout_cents, sender_id")
     .eq("id", parcel_id).maybeSingle();
   if (!p) return J({ error: "parcel not found" }, 404);
+
+  // Security (audit 2026-11-27): anyone holding the public anon key and a parcel id could fire
+  // urgent driver pushes. Callers: the app (the parcel's sender, right after creating it) and the
+  // admin site's assign buttons (staff). The server may also call with the service key.
+  const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (tok !== SERVICE_ROLE) {
+    const { data: ud } = await supabase.auth.getUser(tok);
+    const uid = ud?.user?.id;
+    if (!uid) return J({ error: "unauthorized" }, 401);
+    let allowed = uid === p.sender_id;
+    if (!allowed) {
+      const asCaller = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: `Bearer ${tok}` } }, auth: { persistSession: false } });
+      const { data: st } = await asCaller.rpc("kolis_is_staff");
+      allowed = st === true;
+    }
+    if (!allowed) return J({ error: "forbidden" }, 403);
+  }
 
   const payout = `C$${((p.driver_payout_cents ?? 0) / 100).toFixed(2)}`;
   const pushQueue: PushMsg[] = [];

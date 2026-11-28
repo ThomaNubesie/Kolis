@@ -124,7 +124,17 @@ async function loadImage(db: any, path: string):
   return { b64: btoa(bin), media };
 }
 
+// Security (audit 2026-11-27): cron 38 is the only caller and sent no key, so anyone could run
+// the vision model on demand (cost) and read driver names / licence readings from the reply.
+// Cron 38 now sends the service key; deployed with verify_jwt = true, so this claim is trustworthy.
+function role(req: Request): string | null {
+  const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  try { return JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role ?? null; }
+  catch { return null; }
+}
+
 Deno.serve(async (req) => {
+  if (role(req) !== "service_role") return json({ ok: false, error: "unauthorized" }, 401);
   if (!ANTHROPIC) return json({ ok: false, error: "anthropic_not_configured" }, 500);
   const db = createClient(URL_, SRK, { auth: { persistSession: false } });
 

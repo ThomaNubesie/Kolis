@@ -34,6 +34,10 @@ Deno.serve(async (req) => {
     if (!session_id) return json({ status: "requires_input" });
 
     const session = await stripe.identity.verificationSessions.retrieve(session_id, { expand: ["verified_outputs"] });
+    // Security (audit 2026-11-27): session_id comes from the request, so one real verified
+    // session could be replayed from any number of accounts (each became identity_verified,
+    // with that person's name). kolis-create-identity-session stamps metadata.user_id.
+    if ((session as any).metadata?.user_id !== user.id) return json({ error: "forbidden", status: "error" }, 403);
     const status = session.status;
 
     let name: string | null = null;

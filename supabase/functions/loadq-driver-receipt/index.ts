@@ -1,11 +1,11 @@
 // loadq-driver-receipt — the driver's copy of a departure, by SMS and email.
 //
-// Reads the FROZEN record (loadq_payouts), never recomputes it: a receipt that changes when a
-// setting changes is not a receipt. Sends from LoadQ's own Twilio number and noreply@loadq.ca
-// — never Quorly's sender, which is a different business.
+// Reads the FROZEN record (loadq_departure_record), never recomputes it: a receipt that
+// changes when a setting changes is not a receipt. Sends from LoadQ's own Twilio number and
+// noreply@loadq.ca — never Quorly's sender, which is a different business.
 //
-// Idempotent in spirit, not in law: it will resend on request (the driver lost the text), but
-// receipt_sent_at is stamped once, on the first successful send.
+// Idempotent in spirit, not in law: it will resend on request (the driver lost the text),
+// but receipt_sent_at is stamped once, on the first successful send.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -26,6 +26,17 @@ Deno.serve(async (req) => {
     const { entry_id } = await req.json().catch(() => ({} as any));
     if (!entry_id) return json({ ok: false, error: "entry_id manquant" }, 400);
     const db = createClient(URL_, SRK, { auth: { persistSession: false } });
+
+    // Security (audit 2026-11-27): no caller check — anyone with the public anon key could
+    // re-send any driver's receipt SMS + email without limit. The tablet's "send receipt" button
+    // is the only caller: require a signed-in LoadQ admin or list writer.
+    const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const { data: ud } = await db.auth.getUser(tok);
+    const uid = ud?.user?.id;
+    if (!uid) return json({ ok: false, error: "unauthorized" }, 401);
+    const { data: adm } = await db.from("drivers").select("id").eq("id", uid).eq("is_admin", true).maybeSingle();
+    const { data: wr } = adm ? { data: [1] } : await db.from("loadq_list_writer").select("id").eq("driver_id", uid).limit(1);
+    if (!adm && !(wr && wr.length)) return json({ ok: false, error: "forbidden" }, 403);
 
     const { data: p, error } = await db.from("loadq_payouts").select("*").eq("entry_id", entry_id).maybeSingle();
     if (error) return json({ ok: false, error: error.message }, 500);

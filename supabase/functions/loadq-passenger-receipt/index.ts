@@ -34,7 +34,18 @@ const place = (z: string) => String(z ?? "").split("-").slice(1).join(" ")
   .replace(/\b\w/g, (m) => m.toUpperCase()) || String(z ?? "");
 const city = (z: string) => (String(z ?? "").split("-")[0] || "").replace(/\b\w/g, (m) => m.toUpperCase());
 
+// Security (audit 2026-11-27): cron 37 is the only caller and sent no key, so anyone could
+// re-send any passenger's receipt (and read its details) by seat id. Cron 37 now sends the
+// service key; this function is deployed with verify_jwt = true, which makes the role claim
+// below trustworthy (the gateway has verified the signature).
+function role(req: Request): string | null {
+  const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  try { return JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role ?? null; }
+  catch { return null; }
+}
+
 Deno.serve(async (req) => {
+  if (role(req) !== "service_role") return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } });
   const db = createClient(URL_, SRK, { auth: { persistSession: false } });
   try {
     const b = await req.json().catch(() => ({} as any));

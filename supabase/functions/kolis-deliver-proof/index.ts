@@ -83,6 +83,28 @@ Deno.serve(async (req) => {
     }
     if (!ok) return json({ error: "not_your_parcel" }, 403);
 
+    // Security (audit 2026-11-27): this marked the parcel delivered BEFORE settling payment (and
+    // ignored the result), on any status, as often as called — so a courier could close an unpaid
+    // or never-collected parcel and re-send "delivered" texts/emails at will.
+    if (["requested", "matched", "delivered", "cancelled"].includes(String(p.status))) {
+      return json({ ok: false, error: "not_deliverable", detail: `Parcel is ${p.status}.` });
+    }
+    // Photo links are texted/emailed to the recipient: only our own storage.
+    const ours = (u: unknown) => !u || String(u).startsWith(`${SUPABASE_URL}/storage/v1/`);
+    if (!ours(door_url) || !ours(side_url) || !ours(building_url)) return json({ ok: false, error: "bad_photo_url" }, 400);
+
+    // Settle payment FIRST through the existing finalize path; it marks the parcel delivered only
+    // when the money is in hand. If it refuses, nothing is marked and nobody is messaged.
+    let fin: any = null;
+    try {
+      const fr = await fetch(`${SUPABASE_URL}/functions/v1/kolis-finalize-payment`, {
+        method: "POST", headers: { Authorization: authHeader, apikey: ANON, "Content-Type": "application/json" },
+        body: JSON.stringify({ parcel_id: p.id, action: "deliver", code: p.delivery_code }),
+      });
+      fin = await fr.json().catch(() => null);
+    } catch { /* handled below */ }
+    if (!fin?.ok) return json({ ok: false, error: fin?.error || "payment_not_settled", settled: fin?.settled });
+
     // Courier display name
     let courier = p.external_driver_name || "Your courier";
     try { const { data: prof } = await admin.from("kolis_profiles").select("full_name").eq("id", p.driver_id).maybeSingle(); if (prof?.full_name) courier = prof.full_name; } catch { /* */ }
@@ -93,14 +115,6 @@ Deno.serve(async (req) => {
       delivery_proof: proof, status: "delivered", delivered_at: new Date().toISOString(),
       delivered_lat: lat ?? null, delivered_lng: lng ?? null,
     }).eq("id", p.id);
-
-    // Capture payment via the existing finalize path (best-effort, forwards courier auth).
-    try {
-      await fetch(`${SUPABASE_URL}/functions/v1/kolis-finalize-payment`, {
-        method: "POST", headers: { Authorization: authHeader, apikey: ANON, "Content-Type": "application/json" },
-        body: JSON.stringify({ parcel_id: p.id, action: "deliver", code: p.delivery_code }),
-      });
-    } catch { /* delivered regardless; dispatch reconciles payment */ }
 
     // Sender contact
     let senderEmail: string | null = null, senderPhone: string | null = null;

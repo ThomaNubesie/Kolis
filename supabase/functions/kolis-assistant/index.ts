@@ -102,6 +102,9 @@ async function runWrite(user, org, name, input) {
     case "set_prospect_stage": return r("kolis_prospect_set_stage", { p_id: input.id, p_stage: input.stage });
     case "reopen_prospect": return r("kolis_prospect_reopen", { p_id: input.id });
     case "send_email": {
+      // Security (audit 2026-11-27): any member of any org could send any subject/body to any
+      // address from marketing@concordexpress.ca, directly via `confirm`. Prospect outreach is staff work.
+      { const { data: st } = await user.rpc("kolis_is_staff"); if (st !== true) return { error: "staff_only" }; }
       if (!RESEND) return { error: "email_not_configured" };
       const paras = String(input.body || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).map((p) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#3a3744">${p.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`).join("");
       const html = `<div style="background:#F1F0F4;padding:24px 0;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif"><table role=presentation width=600 align=center style="width:600px;max-width:94%;background:#fff;border-radius:16px;overflow:hidden;margin:0 auto"><tr><td style="background:#E11D6B;padding:18px 26px;font-size:19px;font-weight:800;color:#fff">Ko&nbsp; Kolis · Business</td></tr><tr><td style="padding:26px 30px">${paras}<hr style="border:none;border-top:1px solid #ECECF2;margin:14px 0"><p style="margin:0;font-size:12px;color:#9b97a6">Kolis · Business · Concord Express Co Inc. · (613) 862-2639</p></td></tr></table></div>`;
@@ -110,6 +113,8 @@ async function runWrite(user, org, name, input) {
       return res.ok ? { ok: true, id: jr?.id } : { error: jr?.message || "send_failed" };
     }
     case "draft_prospect_followup": {
+      // Calls a staff-only function with the server secret, so the staff check must happen here.
+      { const { data: st } = await user.rpc("kolis_is_staff"); if (st !== true) return { error: "staff_only" }; }
       const res = await fetch(`${SUPABASE_URL}/functions/v1/kolis-followup-ai`, { method: "POST", headers: { "content-type": "application/json", "x-kolis-secret": KOLIS_SECRET }, body: JSON.stringify({ action: "draft", id: input.id }) });
       return await res.json().catch(() => ({ error: "draft_failed" }));
     }
@@ -138,6 +143,8 @@ Deno.serve(async (req) => {
     }
 
     const msgs = Array.isArray(b.messages) ? b.messages.slice(-20) : [];
+    // Bound the AI spend per request (was: 20 messages of any size).
+    if (JSON.stringify(msgs).length > 40_000) return json({ error: "conversation_too_long" }, 413);
     const tools = [...READ_TOOLS, ...WRITE_TOOLS];
     const proposals = [];
     let reply = "";

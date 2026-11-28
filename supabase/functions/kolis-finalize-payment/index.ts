@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     const admin = createClient(SUPABASE_URL, SERVICE);
     const { data: parcel } = await admin
       .from("kolis_parcels")
-      .select("id, sender_id, driver_id, delivery_code, stripe_payment_intent_id, billing_mode, org_id")
+      .select("id, status, sender_id, driver_id, delivery_code, stripe_payment_intent_id, billing_mode, org_id")
       .eq("id", parcel_id)
       .single();
     if (!parcel) return json({ error: "not found" }, 404);
@@ -96,6 +96,12 @@ Deno.serve(async (req) => {
       return json({ ok: true, settled });
     } else if (action === "cancel") {
       if (!isAdmin && parcel.sender_id !== user.id) return json({ ok: false, error: "forbidden" });
+      // Security (audit 2026-11-27): a sender could cancel AFTER pickup, releasing the hold, so the
+      // courier's delivery then failed payment_not_captured and the parcel shipped free. Same rule
+      // as kolis-admin-refund: cancel only up until pickup (admins may still override).
+      if (!isAdmin && ["picked_up", "in_transit", "delivered", "cancelled"].includes(String(parcel.status))) {
+        return json({ ok: false, error: "not_cancellable", detail: `Parcel is ${parcel.status} — cancel is only available up until pickup.` });
+      }
       if (pid && stripe) { try { await stripe.paymentIntents.cancel(pid); } catch { /* already released */ } }
       await admin.from("kolis_parcels").update({ status: "cancelled" }).eq("id", parcel.id);
       return json({ ok: true });

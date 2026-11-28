@@ -13,7 +13,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const GATE = "kolis_notify_9f3a2c7b1e6d4084";
+const GATE = (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 
 // The guide's field order, so a column never has to be explained in a covering letter.
 const COLUMNS: [string, string][] = [

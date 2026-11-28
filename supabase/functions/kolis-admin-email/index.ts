@@ -1,5 +1,5 @@
 // Admin one-off email via Resend. Guarded by x-kolis-secret. Body: { to, subject, text, html }.
-const SECRET = "kolis_notify_9f3a2c7b1e6d4084";
+const SECRET = (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 const RESEND = Deno.env.get("RESEND_API_KEY");
 const FROM = Deno.env.get("KOLIS_FROM_EMAIL") || "Kolis <noreply@loadq.ca>";
 const j = (b: unknown, s=200)=> new Response(JSON.stringify(b), { status:s, headers:{ "content-type":"application/json" } });

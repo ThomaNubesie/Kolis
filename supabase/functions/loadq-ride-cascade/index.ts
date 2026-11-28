@@ -10,7 +10,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-const SECRET = "kolis_notify_9f3a2c7b1e6d4084";
+const SECRET = (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 const RESOLVED = ["assigned", "en_route", "picked_up", "completed", "cancelled", "expired"];
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
 

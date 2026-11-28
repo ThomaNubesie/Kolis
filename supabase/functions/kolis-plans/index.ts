@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
     // Stripe prices for every plan without needing a staff browser session.
     const secretHdr = req.headers.get("x-kolis-secret");
     if (secretHdr) {
-      if (secretHdr !== "kolis_notify_9f3a2c7b1e6d4084") return json({ error: "forbidden" }, 403);
+      if (secretHdr !== (Deno.env.get("KOLIS_SHARED_SECRET") ?? "")) return json({ error: "forbidden" }, 403);
       const adminS = createClient(SUPABASE_URL, SERVICE);
       const out: Record<string, string> = {};
       for (const planKey of Object.keys(PLANS)) out[planKey] = await ensurePrice(adminS, planKey);

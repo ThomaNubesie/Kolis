@@ -11,7 +11,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const WHSEC = Deno.env.get("RESEND_WEBHOOK_SECRET") || ""; // "whsec_<base64>"
-const KOLIS_SECRET = "kolis_notify_9f3a2c7b1e6d4084";
+const KOLIS_SECRET = (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 
 function b64decode(s: string): Uint8Array {
   const bin = atob(s); const out = new Uint8Array(bin.length);

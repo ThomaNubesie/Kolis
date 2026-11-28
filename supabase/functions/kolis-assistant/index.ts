@@ -11,7 +11,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const ANTHROPIC = Deno.env.get("ANTHROPIC_API_KEY") || "";
 const RESEND = Deno.env.get("RESEND_API_KEY") || "";
-const KOLIS_SECRET = "kolis_notify_9f3a2c7b1e6d4084";
+const KOLIS_SECRET = (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "content-type": "application/json" } });
 const clip = (v, n = 6000) => { const s = typeof v === "string" ? v : JSON.stringify(v); return s.length > n ? s.slice(0, n) + "…(truncated)" : s; };

@@ -7,7 +7,7 @@
 //   body  = inner HTML (recommended) -> wrapped in letterhead automatically
 //   html  = full HTML                -> wrapped unless wrap:false
 //   wrap  = false to send html verbatim (no letterhead)
-const SECRET = "kolis_notify_9f3a2c7b1e6d4084";
+const SECRET = (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 const RESEND = Deno.env.get("RESEND_API_KEY");
 const DEFAULT_FROM = "Concord Express <noreply@concordexpress.ca>";
 const j = (b, s=200)=> new Response(JSON.stringify(b), { status:s, headers:{ "content-type":"application/json" } });

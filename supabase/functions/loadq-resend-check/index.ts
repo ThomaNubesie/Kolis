@@ -1,4 +1,4 @@
-const SECRET = "kolis_notify_9f3a2c7b1e6d4084";
+const SECRET = (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 const RESEND = Deno.env.get("RESEND_API_KEY");
 const j = (x: unknown, s = 200) => new Response(JSON.stringify(x), { status: s, headers: { "Content-Type": "application/json" } });
 

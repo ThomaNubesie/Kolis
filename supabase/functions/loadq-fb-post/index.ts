@@ -23,7 +23,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PAGE_TOKEN = Deno.env.get("LOADQ_FB_PAGE_TOKEN") || "";
 const PAGE_ID = Deno.env.get("LOADQ_FB_PAGE_ID") || "";
-const CF_SECRET = "kolis_notify_9f3a2c7b1e6d4084";
+const CF_SECRET = (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 const cors = {

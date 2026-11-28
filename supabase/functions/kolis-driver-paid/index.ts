@@ -10,7 +10,7 @@ const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const RESEND = Deno.env.get("RESEND_API_KEY");
 const FROM = Deno.env.get("KOLIS_FROM_EMAIL") || "Kolis <noreply@loadq.ca>";
-const SECRET = Deno.env.get("KOLIS_NOTIFY_SECRET") || "kolis_notify_9f3a2c7b1e6d4084";
+const SECRET = Deno.env.get("KOLIS_NOTIFY_SECRET") || (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 const TW_SID = Deno.env.get("KOLIS_TWILIO_SID"), TW_TOKEN = Deno.env.get("KOLIS_TWILIO_TOKEN"), TW_FROM = Deno.env.get("KOLIS_TWILIO_FROM");
 const PINK = "#E6127A";
 

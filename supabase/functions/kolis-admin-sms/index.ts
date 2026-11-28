@@ -2,7 +2,7 @@
 // notify pipeline). Body: { to, body, media_url? }. Reuses project KOLIS_TWILIO_* secrets.
 // media_url turns the message into an MMS — used to carry the LoadQ banner so an apology
 // about money does not arrive as anonymous text from an unrecognised number.
-const SECRET = "kolis_notify_9f3a2c7b1e6d4084";
+const SECRET = (Deno.env.get("KOLIS_SHARED_SECRET") ?? "");
 const TW_SID = Deno.env.get("KOLIS_TWILIO_SID");
 const TW_TOKEN = Deno.env.get("KOLIS_TWILIO_TOKEN");
 const TW_FROM = Deno.env.get("KOLIS_TWILIO_FROM");

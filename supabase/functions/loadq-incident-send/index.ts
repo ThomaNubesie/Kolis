@@ -67,6 +67,24 @@ Deno.serve(async (req) => {
     }
 
     const when = `${inc.date} ${inc.time}`;
+
+    // Arrival / departure at the lot that day for this plate, from LoadQ GPS (2026-11-29).
+    // Times only — never the driver's name: these reports also go to other carpool companies.
+    let presence = "";
+    try {
+      const day = String(inc.date ?? inc.occurred_at ?? "").slice(0, 10);
+      if (inc.plate && inc.zone_id && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+        const { data: pv } = await admin.rpc("loadq_lot_visits_for_plate", { p_zone: inc.zone_id, p_plate: inc.plate, p_day: day });
+        const hm = (x: string | null) => x ? new Date(x).toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit", timeZone: "America/Toronto" }) : "—";
+        if (pv?.known && (pv.visits ?? []).length) {
+          presence = (pv.visits as any[]).map((v) =>
+            `<tr><td style="padding:6px 0;color:#6B6863">Arrivée au lot / Arrived at lot</td><td><b>${esc(hm(v.arrived))}</b></td></tr>` +
+            `<tr><td style="padding:6px 0;color:#6B6863">Départ du lot / Left lot</td><td><b>${esc(v.left ? hm(v.left) : "toujours sur place / still on site")}</b></td></tr>`).join("");
+        } else {
+          presence = `<tr><td style="padding:6px 0;color:#6B6863">Présence au lot / Time at lot</td><td>${pv?.known ? "aucune donnée GPS ce jour-là / no GPS data that day" : "véhicule non inscrit chez LoadQ — pas de données GPS / not a LoadQ vehicle — no GPS data"}</td></tr>`;
+        }
+      }
+    } catch { /* the report goes out regardless */ }
     const html = `
 <div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:660px;color:#1a1917">
   <div style="background:#0F0A00;color:#FFF8F0;padding:16px 20px;border-bottom:3px solid #FF6B00">
@@ -87,6 +105,7 @@ Deno.serve(async (req) => {
     <tr><td style="padding:6px 0;color:#6B6863">Marque, modèle, couleur</td><td>${esc([inc.make, inc.model, inc.color].filter(Boolean).join(" · ") || "—")}</td></tr>
     <tr><td style="padding:6px 0;color:#6B6863">Nb de passagers / Passengers</td><td>${esc(inc.passengers ?? "—")}</td></tr>
     <tr><td style="padding:6px 0;color:#6B6863">Description du chauffeur / Driver</td><td>${esc(inc.driver_desc ?? "—")}</td></tr>
+    ${presence}
   </table>
   <h3 style="font-size:13px;background:#FF6B00;color:#0F0A00;padding:5px 10px;margin:18px 0 6px">OBSERVATIONS</h3>
   <div style="font-size:14px;line-height:1.9">

@@ -116,6 +116,9 @@ support@loadq.ca`;
           body: f.toString(),
         });
         rec.sms = res.ok ? { ok: true, sid: (await res.json()).sid } : { ok: false, error: `twilio_${res.status}` };
+        // log every text (2026-11-29)
+        await db.from("loadq_sms_log").insert({ kind: "receipt", to_digits: to.replace(/\D/g, "").slice(-10), reference: r.reference,
+          sid: rec.sms.sid ?? null, ok: !!rec.sms.ok, error: rec.sms.ok ? null : rec.sms.error }).then(() => {}, () => {});
       } else rec.sms = { ok: false, error: r.phone ? "twilio_not_configured" : "no_phone" };
 
       // ── email, only when Stripe gave us one ──────────────────────────────────────────

@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
   // writer (the tablet's "text the pay link" button, admin-web Seats.tsx). Not the public.
   if (role(req) !== "service_role" && !(await isAdminOrWriter(req))) return json({ error: "unauthorized" }, 401);
 
-  const { to, body, media_url } = await req.json().catch(() => ({}));
+  const { to, body, media_url, kind, reference } = await req.json().catch(() => ({}));
   if (!to || !body) return json({ error: "missing to/body" }, 400);
 
   const SID = Deno.env.get("KOLIS_TWILIO_SID");
@@ -71,6 +71,21 @@ Deno.serve(async (req) => {
   const txt = await res.text();
   let sid: string | null = null, status: string | null = null;
   try { const j = JSON.parse(txt); sid = j.sid ?? null; status = j.status ?? null; } catch { /* keep raw */ }
+
+  // Log every text (kind + number + reference + Twilio id; never the body). 2026-11-29.
+  try {
+    const URL_ = Deno.env.get("SUPABASE_URL")!, SVC = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
+    let by: string | null = null;
+    if (role(req) !== "service_role") {
+      const u = await fetch(`${URL_}/auth/v1/user`, { headers: { Authorization: req.headers.get("Authorization") || "", apikey: ANON } });
+      by = u.ok ? (await u.json())?.id ?? null : null;
+    }
+    await fetch(`${URL_}/rest/v1/loadq_sms_log`, { method: "POST",
+      headers: { apikey: SVC, Authorization: `Bearer ${SVC}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ kind: String(kind ?? "other").slice(0, 40), to_digits: t.replace(/\D/g, "").slice(-10),
+        reference: reference ? String(reference).slice(0, 40) : null, sid, ok: res.ok, mms: !!media_url,
+        error: res.ok ? null : txt.slice(0, 200), sent_by: by }) });
+  } catch { /* logging never blocks a text */ }
 
   return json({ ok: res.ok, sid, status, to: t, mms: !!media_url, resp: txt.slice(0, 400) },
               res.ok ? 200 : 400);

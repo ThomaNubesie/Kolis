@@ -63,25 +63,43 @@ Deno.serve(async (req) => {
       due = (data ?? []) as any[];
     }
 
-    const out: any[] = [];
+    // ONE receipt per customer (2026-11-29): seats sharing a group reference — or the same car and
+    // the same phone — go out together with the total. Each seat is still stamped individually.
+    const groups = new Map<string, any[]>();
     for (const r of due) {
-      const rec: any = { seat_id: r.seat_id, reference: r.reference, name: r.name };
+      const k = r.group_key ?? r.seat_id;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(r);
+    }
+    const HOW: Record<string, string> = { card: "carte / card", interac: "Interac", cash: "comptant / cash" };
+
+    const out: any[] = [];
+    for (const rows of groups.values()) {
+      rows.sort((a, b) => a.seat_no - b.seat_no);
+      const r = { ...rows[0], fare_cents: rows.reduce((n, x) => n + (x.fare_cents ?? 0), 0) };
+      const seatsFr = rows.length > 1 ? `Places ${rows.map((x) => x.seat_no).join(", ")}` : `Place ${r.seat_no}`;
+      const seatsEn = rows.length > 1 ? `Seats ${rows.map((x) => x.seat_no).join(", ")}` : `Seat ${r.seat_no}`;
+      const rec: any = { seat_ids: rows.map((x) => x.seat_id), reference: r.reference, name: r.name, seats: rows.length };
       const route = `${place(r.zone)}, ${city(r.zone)} → ${(r.destination ?? "").replace(/\b\w/g, (m: string) => m.toUpperCase())}`;
       const car = [r.vehicle, r.plate].filter(Boolean).join(" · ");
-      const how = r.method === "card" ? "carte / card" : "Interac";
+      const how = [...new Set(rows.map((x) => HOW[x.method] ?? "Interac"))].join(" + ");
 
       const sms =
 `LoadQ — reçu / receipt
 
 ${dt(r.departed_at)}
 ${route}
-Place ${r.seat_no} · ${r.driver}${car ? "\n" + car : ""}
+${seatsFr} · ${r.driver}${car ? "\n" + car : ""}
 
 Payé / Paid : ${money(r.fare_cents)} (${how})
 Réf. ${r.reference}
 
 Merci d'avoir voyagé avec LoadQ.
 Thank you for travelling with LoadQ.
+
+Réservez vos prochains trajets dans l'app LoadQ (choisissez « Passager ») :
+Book your next rides in the LoadQ app (choose "Passenger"):
+https://loadq.ca/get/passager
 support@loadq.ca`;
 
       // ── SMS ──────────────────────────────────────────────────────────────────────────
@@ -109,7 +127,7 @@ support@loadq.ca`;
 <table width="100%" style="font-size:13px;border-collapse:collapse">
 <tr><td style="color:#6B7280;padding:4px 0">Date</td><td align="right">${esc(dt(r.departed_at))}</td></tr>
 <tr><td style="color:#6B7280;padding:4px 0">Trajet / Route</td><td align="right">${esc(route)}</td></tr>
-<tr><td style="color:#6B7280;padding:4px 0">Place / Seat</td><td align="right">${r.seat_no}</td></tr>
+<tr><td style="color:#6B7280;padding:4px 0">Place / Seat</td><td align="right">${esc(seatsFr.replace(/^Places? /, ""))}</td></tr>
 <tr><td style="color:#6B7280;padding:4px 0">Chauffeur / Driver</td><td align="right">${esc(r.driver)}</td></tr>
 ${car ? `<tr><td style="color:#6B7280;padding:4px 0">Véhicule / Vehicle</td><td align="right">${esc(car)}</td></tr>` : ""}
 <tr><td style="color:#6B7280;padding:4px 0">Paiement / Payment</td><td align="right">${esc(how)}</td></tr>
@@ -119,6 +137,7 @@ ${car ? `<tr><td style="color:#6B7280;padding:4px 0">Véhicule / Vehicle</td><td
 </table>
 <div style="color:#6B7280;font-size:11px;line-height:1.6;margin-top:20px;border-top:1px solid #E5E7EB;padding-top:12px">
 Merci d'avoir voyagé avec LoadQ. / Thank you for travelling with LoadQ.<br>
+Réservez vos prochains trajets dans l'app · Book your next rides in the app: <a href="https://loadq.ca/get/passager" style="color:#FF8A1A">loadq.ca/get/passager</a><br>
 Concord Express Co Inc. · LoadQ · support@loadq.ca
 </div></div>`;
         const res = await fetch("https://api.resend.com/emails", {
@@ -133,7 +152,7 @@ Concord Express Co Inc. · LoadQ · support@loadq.ca
 
       // Stamped only if the passenger actually heard from us.
       if (rec.sms?.ok || rec.email?.ok) {
-        await db.rpc("loadq_seat_receipt_sent", { p_seat: r.seat_id, p_via: rec.sms?.ok ? "sms" : "email" });
+        for (const x of rows) await db.rpc("loadq_seat_receipt_sent", { p_seat: x.seat_id, p_via: rec.sms?.ok ? "sms" : "email" });
         rec.sent = true;
       } else rec.sent = false;
       out.push(rec);

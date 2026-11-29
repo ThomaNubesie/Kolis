@@ -88,13 +88,28 @@ Deno.serve(async (req) => {
 
     if (!name) return json({ ok: false, error: "name_required" }, 400);
     if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ ok: false, error: "valid_email_required" }, 400);
-    if (!Number.isInteger(seats) || seats < 1 || seats > 14) return json({ ok: false, error: "seats_required" }, 400);
-    if (!b.zone || !b.dest) return json({ ok: false, error: "zone_and_dest_required" }, 400);
+    // mode "account_only" (2026-11-29): the app's admin "add user" screen — an account and a
+    // driver or passenger profile, no car and no line. Admins only. (admin_create_user could never
+    // work: it inserted a profile with an id that had no login behind it.)
+    const accountOnly = b.mode === "account_only";
+    const role = b.role === "passenger" ? "passenger" : "driver";
+    if (accountOnly && !adm?.[0]?.is_admin) return json({ ok: false, error: "admin_only" }, 403);
+    if (!accountOnly) {
+      if (!Number.isInteger(seats) || seats < 1 || seats > 14) return json({ ok: false, error: "seats_required" }, 400);
+      if (!b.zone || !b.dest) return json({ ok: false, error: "zone_and_dest_required" }, 400);
+    }
 
     const dupRes = await fetch(
       `${URL_}/rest/v1/drivers?email=eq.${encodeURIComponent(email)}&select=id,full_name`, { headers: svc() });
     const dup = dupRes.ok ? await dupRes.json() : [];
-    if (dup.length) return json({ ok: false, error: "driver_exists", driver_id: dup[0].id, name: dup[0].full_name }, 409);
+    if (dup.length && role === "driver") return json({ ok: false, error: "driver_exists", driver_id: dup[0].id, name: dup[0].full_name }, 409);
+    // the same phone on another DRIVER = most likely the same person: say who, don't duplicate
+    if (phone && role === "driver") {
+      const ten = phone.replace(/\D/g, "").slice(-10);
+      const pr = await fetch(`${URL_}/rest/v1/drivers?phone=ilike.*${ten}&select=id,full_name`, { headers: svc() });
+      const pd = pr.ok ? await pr.json() : [];
+      if (pd.length) return json({ ok: false, error: "phone_on_driver", driver_id: pd[0].id, name: pd[0].full_name }, 409);
+    }
 
     // ---- 4. create the auth user (needs the service key) -------------------
     // email_confirm so they can sign in with a code immediately, without having
@@ -103,8 +118,8 @@ Deno.serve(async (req) => {
       method: "POST",
       headers: svc(),
       body: JSON.stringify({
-        email, phone: phone ?? undefined, email_confirm: true,
-        user_metadata: { full_name: name, onboarded_by: uid, onboarded_via: "loadq_sheet" },
+        email, email_confirm: true,
+        user_metadata: { full_name: name, onboarded_by: uid, onboarded_via: accountOnly ? "loadq_admin_app" : "loadq_sheet" },
       }),
     });
     const cu = await cuRes.json().catch(() => ({}));
@@ -117,12 +132,14 @@ Deno.serve(async (req) => {
     const newId: string = cu.id;
 
     // ---- 5. the drivers row (FK to auth.users now satisfied) ---------------
-    const dRes = await fetch(`${URL_}/rest/v1/drivers`, {
+    const dRes = await fetch(`${URL_}/rest/v1/${role === "passenger" ? "passengers" : "drivers"}`, {
       method: "POST",
       headers: svc({ Prefer: "return=minimal" }),
       // "trialing" lets drivers_set_default_trial_trg give the same 90-day trial as an app sign-up;
       // without it the column default is 'expired' and the app shows "Expiré" (2026-11-29).
-      body: JSON.stringify({ id: newId, full_name: name, email, phone, verified: false, blocked: false, subscription_status: "trialing" }),
+      body: JSON.stringify(role === "passenger"
+        ? { id: newId, full_name: name, email, phone }
+        : { id: newId, full_name: name, email, phone, verified: false, blocked: false, subscription_status: "trialing" }),
     });
     if (!dRes.ok) {
       const detail = await dRes.text();
@@ -130,6 +147,9 @@ Deno.serve(async (req) => {
       await fetch(`${URL_}/auth/v1/admin/users/${newId}`, { method: "DELETE", headers: svc() }).catch(() => {});
       return json({ ok: false, error: "create_driver_failed", detail: detail.slice(0, 300) }, 400);
     }
+
+    // account only (admin app): done — no car, no line.
+    if (accountOnly) return json({ ok: true, user_id: newId, driver_id: role === "driver" ? newId : null, role, email, auth_created: true });
 
     // ---- 6. car, documents, alias, queue — AS THE CALLER, so the writer gate
     //         and `added_by` attribution apply to the real person.

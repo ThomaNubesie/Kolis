@@ -120,7 +120,9 @@ Deno.serve(async (req) => {
     const dRes = await fetch(`${URL_}/rest/v1/drivers`, {
       method: "POST",
       headers: svc({ Prefer: "return=minimal" }),
-      body: JSON.stringify({ id: newId, full_name: name, email, phone, verified: false, blocked: false }),
+      // "trialing" lets drivers_set_default_trial_trg give the same 90-day trial as an app sign-up;
+      // without it the column default is 'expired' and the app shows "Expiré" (2026-11-29).
+      body: JSON.stringify({ id: newId, full_name: name, email, phone, verified: false, blocked: false, subscription_status: "trialing" }),
     });
     if (!dRes.ok) {
       const detail = await dRes.text();

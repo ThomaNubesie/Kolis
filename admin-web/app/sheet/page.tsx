@@ -315,6 +315,31 @@ function Sheet({ theme, setTheme }: { theme: ThemeName; setTheme: (t: ThemeName)
 
   return (
     <div style={{ background: C.bg, minHeight: "100vh", padding: 12, fontFamily: "-apple-system,Inter,Segoe UI,Roboto,sans-serif", color: C.ink }}>
+      <style>{`
+        /* The sheet is used on a phone at the lot as much as on the tablet. The row
+           grid is 54px number + 104px car photo + name + actions, which on a 390px
+           screen leaves the name under 80px and ellipsises it away. Below 640px the
+           photo column is dropped (decorative), the number narrows, and the name is
+           allowed to wrap onto a second line. Inline styles beat stylesheet rules,
+           hence !important. */
+        @media (max-width: 640px) {
+          .shRow      { grid-template-columns: 38px 1fr auto !important; min-height: 64px !important; }
+          .shImg      { display: none !important; }
+          .shPos      { font-size: 15px !important; }
+          .shMain     { padding: 7px 8px !important; }
+          .shName     { white-space: normal !important; overflow: visible !important;
+                        text-overflow: clip !important; line-height: 1.25; }
+          .shActs     { padding: 0 6px !important; gap: 4px !important; }
+          .shAddGrid  { grid-template-columns: 38px 1fr !important; }
+          .shHits     { left: 8px !important; right: 8px !important; }
+        }
+        /* Very narrow phones: let the action buttons sit under the name rather than
+           squeezing it to nothing. */
+        @media (max-width: 380px) {
+          .shRow  { grid-template-columns: 34px 1fr !important; row-gap: 2px; padding-bottom: 6px; }
+          .shActs { grid-column: 2 !important; justify-content: flex-start !important; }
+        }
+      `}</style>
       <div style={{ maxWidth: 1000, margin: "0 auto", background: C.sheet, borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 30px rgba(0,0,0,.10)" }}>
 
         <div style={{ background: C.band, color: C.bandInk, padding: "13px 18px", display: "flex", alignItems: "center", gap: 13, flexWrap: "wrap" }}>
@@ -391,20 +416,20 @@ function Sheet({ theme, setTheme }: { theme: ThemeName; setTheme: (t: ThemeName)
           {rows.map((r) => {
             const img = getVehicleImageUrl(r.make, r.model, r.color);
             return (
-              <div key={r.entry_id} style={{
+              <div key={r.entry_id} className="shRow" style={{
                 display: "grid", gridTemplateColumns: "54px 104px 1fr auto", alignItems: "center",
                 borderBottom: `1px solid ${C.ruleSoft}`, minHeight: 70,
                 background: swapFrom?.entry_id === r.entry_id ? "#FFF6EC"
                   : r.status === "loading" ? C.loadRow : C.sheet,
               }}>
-                <div style={{ textAlign: "center", fontWeight: 800, fontSize: 17, color: C.rule, borderRight: `1px solid ${C.ruleSoft}`, alignSelf: "stretch", display: "flex", alignItems: "center", justifyContent: "center" }}>{r.position}</div>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: "4px 6px" }}>
+                <div className="shPos" style={{ textAlign: "center", fontWeight: 800, fontSize: 17, color: C.rule, borderRight: `1px solid ${C.ruleSoft}`, alignSelf: "stretch", display: "flex", alignItems: "center", justifyContent: "center" }}>{r.position}</div>
+                <div className="shImg" style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: "4px 6px" }}>
                   {img
                     ? <img src={img} alt="" style={{ width: 92, height: "auto" }} onError={(e) => { (e.currentTarget as HTMLImageElement).style.visibility = "hidden"; }} />
                     : <span style={{ fontSize: 11, color: C.faint }}>—</span>}
                 </div>
-                <div style={{ padding: "7px 12px", minWidth: 0 }}>
-                  <div style={{ fontSize: 16, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                <div className="shMain" style={{ padding: "7px 12px", minWidth: 0 }}>
+                  <div className="shName" style={{ fontSize: 16, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {r.name}
                     {r.status === "loading" && <span style={{ fontSize: 10.5, fontWeight: 800, color: "#fff", background: C.green, borderRadius: 5, padding: "2px 7px", marginLeft: 8 }}>EN CHARGEMENT</span>}
                     {!r.verified && <span title="non vérifié" style={{ fontSize: 10.5, fontWeight: 800, color: C.amber, background: "#FBF2DF", borderRadius: 5, padding: "2px 7px", marginLeft: 6 }}>NON VÉRIFIÉ</span>}
@@ -417,7 +442,7 @@ function Sheet({ theme, setTheme }: { theme: ThemeName; setTheme: (t: ThemeName)
                       : r.added_by_name ? <span style={{ color: C.faint }}> · ajouté par {r.added_by_name}</span> : null}
                   </div>
                 </div>
-                <div style={{ display: "flex", gap: 7, padding: "0 12px" }}>
+                <div className="shActs" style={{ display: "flex", gap: 7, padding: "0 12px" }}>
                   <IconBtn
                     title={swapFrom ? (swapFrom.entry_id === r.entry_id ? "Annuler l'échange" : `Échanger avec #${swapFrom.position}`) : "Échanger avec…"}
                     active={swapFrom?.entry_id === r.entry_id}
@@ -589,7 +614,7 @@ function AddRow({ line, nextPos, disabled, onAdded, onNew }: {
 
   return (
     <div style={{ position: "relative", borderTop: `2px solid ${C.rule}`, opacity: disabled ? .5 : 1 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "54px 1fr", alignItems: "center", minHeight: 62 }}>
+      <div className="shAddGrid" style={{ display: "grid", gridTemplateColumns: "54px 1fr", alignItems: "center", minHeight: 62 }}>
         <div style={{ textAlign: "center", fontWeight: 800, fontSize: 17, color: C.faint }}>{nextPos}</div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 14px" }}>
           <Search size={18} style={{ color: C.faint, flex: "0 0 auto" }} />
@@ -602,7 +627,7 @@ function AddRow({ line, nextPos, disabled, onAdded, onNew }: {
       </div>
 
       {(hits.length > 0 || (searched && q.trim().length >= 2)) && (
-        <div style={{ position: "absolute", left: 54, right: 8, bottom: "100%", background: C.sheet, border: `1px solid ${C.line}`, borderRadius: 12, boxShadow: "0 -10px 30px rgba(0,0,0,.15)", overflow: "hidden", zIndex: 20 }}>
+        <div className="shHits" style={{ position: "absolute", left: 54, right: 8, bottom: "100%", background: C.sheet, border: `1px solid ${C.line}`, borderRadius: 12, boxShadow: "0 -10px 30px rgba(0,0,0,.15)", overflow: "hidden", zIndex: 20 }}>
           {hits.map((h) => (
             <div key={h.driver_id} style={{ borderBottom: `1px solid ${C.line}` }}>
               <div onClick={() => (h.vehicles?.length > 1 || h.on_line) ? null : add(h)}

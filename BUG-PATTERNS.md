@@ -468,3 +468,13 @@ with one needs a column guard or column-level grants for anything that grants pr
 '1', true)`) the guard honours — narrower than SECURITY DEFINER alone, which still runs as the user here.
 → Test it as a real user (`set local role authenticated` + `request.jwt.claims`) and **check the test user
 isn't staff** — the first run of this test picked Thomas and "passed" for the wrong reason.
+
+## Component declared inside a render function remounts its inputs on every keystroke (2026-11-29)
+**Symptom:** on the iPad the keyboard closes (or the cursor jumps) after each letter typed in a form.
+**Cause:** `const Field = (props) => <input …/>` declared *inside* the page component and used as `<Field/>` — each render creates a new component type, so React unmounts/remounts the input.
+**Fix:** declare it at module scope, or call it as a plain function `{Field({…})}`. Seen twice: DriverProfile, incident report. Also check the local name doesn't shadow an import (a local `Check` hid the lucide tick icon).
+
+## Polling refresh that wipes the screen on a failed call (2026-11-29)
+**Symptom:** a live list goes blank, then repopulates, "after a while".
+**Cause:** `setRows(data ?? [])` — a failed/timed-out RPC (weak network, token renewal) returns null and replaces the list with nothing; more polling = more blanks.
+**Fix:** on error keep the current state; number each refresh and drop answers older than the latest.

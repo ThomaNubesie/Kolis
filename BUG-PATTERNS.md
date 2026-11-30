@@ -478,3 +478,8 @@ isn't staff** — the first run of this test picked Thomas and "passed" for the 
 **Symptom:** a live list goes blank, then repopulates, "after a while".
 **Cause:** `setRows(data ?? [])` — a failed/timed-out RPC (weak network, token renewal) returns null and replaces the list with nothing; more polling = more blanks.
 **Fix:** on error keep the current state; number each refresh and drop answers older than the latest.
+
+## Edge function CORS list missing x-client-info → "Failed to send a request to the Edge Function" (2026-11-29)
+**Symptom:** a browser call via `supabase.functions.invoke` fails before reaching the server; server-side tests pass.
+**Cause:** `Access-Control-Allow-Headers` listed authorization/apikey/content-type but supabase-js also sends `x-client-info`, so the preflight was refused. The tablet's new-driver form had never worked from a browser.
+**Fix:** allow `authorization, x-client-info, apikey, content-type` (or `*`). Test browser-called functions with an OPTIONS preflight, not only server-side calls.

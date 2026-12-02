@@ -84,6 +84,9 @@ Deno.serve(async (req) => {
       const car = [r.vehicle, r.plate].filter(Boolean).join(" · ");
       const how = [...new Set(rows.map((x) => HOW[x.method] ?? "Interac"))].join(" + ");
 
+      // Per-customer link (2026-12-01, Thomas: track clicks on the receipt text). ?r=<reference>
+      // lets loadq-install-hint mark THIS customer's seats as clicked (loadq_receipt_click).
+      const appLink = `https://loadq.ca/get/passager?r=${encodeURIComponent(r.reference)}`;
       const sms =
 `LoadQ — reçu / receipt
 
@@ -99,7 +102,7 @@ Thank you for travelling with LoadQ.
 
 Réservez vos prochains trajets dans l'app LoadQ (choisissez « Passager ») :
 Book your next rides in the LoadQ app (choose "Passenger"):
-https://loadq.ca/get/passager
+${appLink}
 support@loadq.ca`;
 
       // ── SMS ──────────────────────────────────────────────────────────────────────────
@@ -140,7 +143,7 @@ ${car ? `<tr><td style="color:#6B7280;padding:4px 0">Véhicule / Vehicle</td><td
 </table>
 <div style="color:#6B7280;font-size:11px;line-height:1.6;margin-top:20px;border-top:1px solid #E5E7EB;padding-top:12px">
 Merci d'avoir voyagé avec LoadQ. / Thank you for travelling with LoadQ.<br>
-Réservez vos prochains trajets dans l'app · Book your next rides in the app: <a href="https://loadq.ca/get/passager" style="color:#FF8A1A">loadq.ca/get/passager</a><br>
+Réservez vos prochains trajets dans l'app · Book your next rides in the app: <a href="${appLink}&amp;via=email" style="color:#FF8A1A">loadq.ca/get/passager</a><br>
 Concord Express Co Inc. · LoadQ · support@loadq.ca
 </div></div>`;
         const res = await fetch("https://api.resend.com/emails", {

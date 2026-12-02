@@ -57,6 +57,14 @@ Deno.serve(async (req) => {
       const { data, error } = await db.rpc("loadq_seat_receipt_for", { p_seat: b.seat_id });
       if (error) return json({ ok: false, error: error.message }, 500);
       due = data ? [data] : [];
+    } else if (Array.isArray(b.trip_refs)) {
+      // Catch-up (2026-12-02, Thomas: "receipts 3 at 9:00"): customers whose seat row is gone,
+      // rebuilt from loadq_seat_trips. Explicit list only; nothing is stamped (no seat row).
+      due = [];
+      for (const ref of b.trip_refs.slice(0, 50)) {
+        const { data } = await db.rpc("loadq_trip_receipt_for", { p_ref: String(ref) });
+        for (const x of (data ?? []) as any[]) due.push(x);
+      }
     } else {
       const { data, error } = await db.rpc("loadq_seat_receipts_due", { p_limit: 50 });
       if (error) return json({ ok: false, error: error.message }, 500);
@@ -160,7 +168,12 @@ Concord Express Co Inc. · LoadQ · support@loadq.ca
       if (rec.sms?.ok || rec.email?.ok) {
         for (const x of rows) await db.rpc("loadq_seat_receipt_sent", { p_seat: x.seat_id, p_via: rec.sms?.ok ? "sms" : "email" });
         rec.sent = true;
-      } else rec.sent = false;
+      } else {
+        rec.sent = false;
+        // 2026-12-02: count the failure; a number Twilio rejects (400) is not retried (257 retries on LQ-2CNE).
+        const err = rec.sms?.error && rec.sms.error !== "skipped_email_only" ? rec.sms.error : rec.email?.error ?? "unknown";
+        for (const x of rows) await db.rpc("loadq_seat_receipt_failed", { p_seat: x.seat_id, p_error: err }).then(() => {}, () => {});
+      }
       out.push(rec);
     }
 

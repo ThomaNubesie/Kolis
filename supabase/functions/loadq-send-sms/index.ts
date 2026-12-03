@@ -58,7 +58,18 @@ Deno.serve(async (req) => {
 
   const f = new URLSearchParams({ To: t, Body: String(body) });
   FROM.startsWith("MG") ? f.set("MessagingServiceSid", FROM) : f.set("From", FROM);
-  if (media_url) f.append("MediaUrl", String(media_url));
+  // Twilio fails the WHOLE message when the image URL errors or times out (2026-12-03): check the
+  // image renders first; if not, the text still goes out without it.
+  let withMedia = false;
+  if (media_url) {
+    try {
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
+      const probe = await fetch(String(media_url), { signal: ctl.signal }); clearTimeout(tm);
+      withMedia = probe.ok && (probe.headers.get("content-type") ?? "").startsWith("image/");
+      await probe.arrayBuffer().catch(() => null);
+    } catch { withMedia = false; }
+    if (withMedia) f.append("MediaUrl", String(media_url));
+  }
 
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages.json`, {
     method: "POST",
@@ -83,10 +94,10 @@ Deno.serve(async (req) => {
     await fetch(`${URL_}/rest/v1/loadq_sms_log`, { method: "POST",
       headers: { apikey: SVC, Authorization: `Bearer ${SVC}`, "Content-Type": "application/json", Prefer: "return=minimal" },
       body: JSON.stringify({ kind: String(kind ?? "other").slice(0, 40), to_digits: t.replace(/\D/g, "").slice(-10),
-        reference: reference ? String(reference).slice(0, 40) : null, sid, ok: res.ok, mms: !!media_url,
+        reference: reference ? String(reference).slice(0, 40) : null, sid, ok: res.ok, mms: withMedia,
         error: res.ok ? null : txt.slice(0, 200), sent_by: by }) });
   } catch { /* logging never blocks a text */ }
 
-  return json({ ok: res.ok, sid, status, to: t, mms: !!media_url, resp: txt.slice(0, 400) },
+  return json({ ok: res.ok, sid, status, to: t, mms: withMedia, resp: txt.slice(0, 400) },
               res.ok ? 200 : 400);
 });

@@ -121,6 +121,20 @@ support@loadq.ca`;
         if (!to.startsWith("+")) to = to.length === 10 ? "+1" + to : "+" + to;
         const f = new URLSearchParams({ To: to, Body: sms });
         TW_FROM.startsWith("MG") ? f.set("MessagingServiceSid", TW_FROM) : f.set("From", TW_FROM);
+        // The receipt as an image card (2026-12-03, Thomas: "make the receipts mms with image card"),
+        // only when the card renders — Twilio drops the whole message on a broken image. Not for the
+        // catch-up mode (the seat row is gone, so there is no card to draw).
+        let withMedia = false;
+        if (!Array.isArray(b.trip_refs) && rows[0]?.seat_id) {
+          const media = `${Deno.env.get("SUPABASE_URL")}/functions/v1/loadq-receipt-card?seat=${rows[0].seat_id}`;
+          try {
+            const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
+            const probe = await fetch(media, { signal: ctl.signal }); clearTimeout(tm);
+            withMedia = probe.ok && (probe.headers.get("content-type") ?? "").startsWith("image/");
+            await probe.arrayBuffer().catch(() => null);
+          } catch { withMedia = false; }
+          if (withMedia) f.append("MediaUrl", media);
+        }
         const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TW_SID}/Messages.json`, {
           method: "POST",
           headers: { Authorization: "Basic " + btoa(`${TW_SID}:${TW_TOKEN}`), "Content-Type": "application/x-www-form-urlencoded" },
@@ -129,7 +143,7 @@ support@loadq.ca`;
         rec.sms = res.ok ? { ok: true, sid: (await res.json()).sid } : { ok: false, error: `twilio_${res.status}` };
         // log every text (2026-11-29)
         await db.from("loadq_sms_log").insert({ kind: "receipt", to_digits: to.replace(/\D/g, "").slice(-10), reference: r.reference,
-          sid: rec.sms.sid ?? null, ok: !!rec.sms.ok, error: rec.sms.ok ? null : rec.sms.error }).then(() => {}, () => {});
+          sid: rec.sms.sid ?? null, ok: !!rec.sms.ok, mms: withMedia, error: rec.sms.ok ? null : rec.sms.error }).then(() => {}, () => {});
       } else rec.sms = { ok: false, error: r.phone ? "twilio_not_configured" : "no_phone" };
 
       // ── email, only when Stripe gave us one ──────────────────────────────────────────

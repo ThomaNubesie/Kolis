@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k)!.push(r);
     }
-    const HOW: Record<string, string> = { card: "carte / card", interac: "Interac", cash: "comptant / cash" };
+    const HOW: Record<string, string> = { card: "carte / card", interac: "Interac", cash: "comptant / cash", credit: "crédit / credit" };
 
     const out: any[] = [];
     for (const rows of groups.values()) {

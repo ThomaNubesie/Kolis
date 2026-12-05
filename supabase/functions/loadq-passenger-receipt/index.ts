@@ -108,8 +108,8 @@ Réf. ${r.reference}
 Merci d'avoir voyagé avec LoadQ.
 Thank you for travelling with LoadQ.
 
-Réservez vos prochains trajets dans l'app LoadQ (choisissez « Passager ») :
-Book your next rides in the LoadQ app (choose "Passenger"):
+TÉLÉCHARGEZ L'APP LOADQ : +3 000 points offerts, promotions et offres (choisissez « Passager ») :
+DOWNLOAD THE LOADQ APP: +3,000 points, deals and offers (choose "Passenger"):
 ${appLink}
 support@loadq.ca`;
 
@@ -165,7 +165,17 @@ ${car ? `<tr><td style="color:#6B7280;padding:4px 0">Véhicule / Vehicle</td><td
 </table>
 <div style="color:#6B7280;font-size:11px;line-height:1.6;margin-top:20px;border-top:1px solid #E5E7EB;padding-top:12px">
 Merci d'avoir voyagé avec LoadQ. / Thank you for travelling with LoadQ.<br>
-Réservez vos prochains trajets dans l'app · Book your next rides in the app: <a href="${appLink}&amp;via=email" style="color:#FF8A1A">loadq.ca/get/passager</a><br>
+</div>
+<div style="margin-top:18px;border:2px solid #FF8A1A;border-radius:14px;padding:14px 16px;text-align:center">
+<div style="font-size:19px;font-weight:900;color:#15171C;letter-spacing:.3px">TÉLÉCHARGEZ L'APP LOADQ</div>
+<div style="font-size:12px;color:#6B7280;margin-top:2px">DOWNLOAD THE LOADQ APP</div>
+<div style="font-size:15px;font-weight:800;color:#FF8A1A;margin-top:6px">+3 000 points offerts · promotions, offres et points</div>
+<div style="font-size:12px;color:#6B7280">+3,000 points · deals, offers and points</div>
+<div style="margin-top:12px">
+<a href="${appLink}&amp;via=email"><img src="https://loadq.ca/assets/badge-app-store.png" alt="App Store" height="44" style="height:44px;margin:4px"></a>
+<a href="${appLink}&amp;via=email"><img src="https://loadq.ca/assets/badge-google-play.png" alt="Google Play" height="44" style="height:44px;margin:4px"></a>
+</div></div>
+<div style="color:#6B7280;font-size:11px;line-height:1.6;margin-top:14px">
 Concord Express Co Inc. · LoadQ · support@loadq.ca
 </div></div>`;
         const res = await fetch("https://api.resend.com/emails", {

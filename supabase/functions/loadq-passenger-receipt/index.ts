@@ -172,8 +172,8 @@ Merci d'avoir voyagé avec LoadQ. / Thank you for travelling with LoadQ.<br>
 <div style="font-size:15px;font-weight:800;color:#FF8A1A;margin-top:6px">+3 000 points offerts · promotions, offres et points</div>
 <div style="font-size:12px;color:#6B7280">+3,000 points · deals, offers and points</div>
 <div style="margin-top:12px">
-<a href="${appLink}&amp;via=email"><img src="https://loadq.ca/assets/badge-app-store.png" alt="App Store" height="44" style="height:44px;margin:4px"></a>
-<a href="${appLink}&amp;via=email"><img src="https://loadq.ca/assets/badge-google-play.png" alt="Google Play" height="44" style="height:44px;margin:4px"></a>
+<a href="${appLink}&amp;via=email"><img src="https://loadq.ca/assets/badge-app-store.png?v=2" alt="App Store" height="44" style="height:44px;margin:4px"></a>
+<a href="${appLink}&amp;via=email"><img src="https://loadq.ca/assets/badge-google-play.png?v=2" alt="Google Play" height="44" style="height:44px;margin:4px"></a>
 </div></div>
 <div style="color:#6B7280;font-size:11px;line-height:1.6;margin-top:14px">
 Concord Express Co Inc. · LoadQ · support@loadq.ca

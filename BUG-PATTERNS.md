@@ -483,3 +483,8 @@ isn't staff** — the first run of this test picked Thomas and "passed" for the 
 **Symptom:** a browser call via `supabase.functions.invoke` fails before reaching the server; server-side tests pass.
 **Cause:** `Access-Control-Allow-Headers` listed authorization/apikey/content-type but supabase-js also sends `x-client-info`, so the preflight was refused. The tablet's new-driver form had never worked from a browser.
 **Fix:** allow `authorization, x-client-info, apikey, content-type` (or `*`). Test browser-called functions with an OPTIONS preflight, not only server-side calls.
+
+## Temporary "park" offset collided with an auto-heal trigger → line shuffled (LoadQ, 2026-12-17)
+**Symptom:** shifting queue positions with `position + 100000` then `- 100001` left the cars at 12–17 instead of 5–10, three of them in a new order.
+**Cause:** trigger `loadq_autoheal_position` pulls any waiting row with a position in [100, 1 000 000) to the end of the line (a guard against an old runaway-position bug). The offset landed in its band, so each parked row was moved to "max + 1" one by one, in update order.
+**Fix:** park in the band the trigger leaves alone (`+ 1000000`, the band every renumber function already uses), then set final positions explicitly. Before any bulk position update, list the table's triggers and what bands they react to.

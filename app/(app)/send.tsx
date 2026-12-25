@@ -87,8 +87,10 @@ export default function Send() {
         <Text style={{ fontSize: 26, fontWeight: "800", color: Colors.ink, marginBottom: 16 }}>{t("sendParcel")}</Text>
 
         <View style={{ flexDirection: "row", gap: 10, marginBottom: 12 }}>
-          <CityPicker label={t("from")} value={from} onChange={setFrom} exclude={to} />
-          <CityPicker label={t("to")} value={to} onChange={setTo} exclude={from} />
+          {/* 2026-12-25 (Thomas): local delivery — the same city may be picked on both sides (e.g. Ottawa → Ottawa);
+              pricing already treats a same-city trip as 30 km (constants/pricing routeKm). */}
+          <CityPicker label={t("from")} value={from} onChange={setFrom} />
+          <CityPicker label={t("to")} value={to} onChange={setTo} />
         </View>
 
         <Mono>{t("dropOff")}</Mono>

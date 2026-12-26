@@ -149,6 +149,23 @@ Deno.serve(async (req) => {
       }
     }
 
+    // 0) A driver's monthly LoadQ access (2026-12-26): one LQ-A… reference per driver.
+    if (reference.startsWith("LQ-A")) {
+      try {
+        const { data: mem } = await admin.rpc("loadq_membership_match_interac",
+          { p_reference: reference, p_amount_cents: amount_cents });
+        if (mem && mem.matched === true) {
+          await record(reference, amount_cents, b, { matched: true, kind: "membership", request_id: mem.driver_id ?? null });
+          return json({ matched: true, kind: "membership", ...mem });
+        }
+        // Known driver, wrong amount (e.g. $100 without the tax): visible, not swallowed.
+        if (mem && mem.error === "amount_short") {
+          await record(reference, amount_cents, b, { matched: false, kind: "membership", note: "amount_short" });
+          return json({ matched: false, kind: "membership", ...mem });
+        }
+      } catch { /* not a membership reference */ }
+    }
+
     // 1) Try a LoadQ RIDE request first.
     const { data: ride } = await admin.rpc("loadq_ride_match_interac", { p_reference: reference, p_amount_cents: amount_cents });
     if (ride && (ride.matched === true || ride.ok === true || ride.paid === true)) {
